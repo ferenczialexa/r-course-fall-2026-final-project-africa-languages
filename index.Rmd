@@ -1,0 +1,89 @@
+---
+title: "The Languages of Africa"
+author: "Ferenczi Alexandra"
+date: "2026-12-14"
+output: html_document
+editor_options: 
+  chunk_output_type: console
+---
+
+# Setup and data loading
+
+```{r, include=TRUE, echo=TRUE, message=FALSE, warning=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+
+library(tidyverse)
+library(knitr)
+
+africa <- readr::read_csv("https://raw.githubusercontent.com/rfordatascience/tidytuesday/main/data/2026/2026-01-13/africa.csv")
+```
+
+# Data inspection
+
+```{r}
+# Inspect structure
+glimpse(africa)
+colSums(is.na(africa))
+
+# Count unique languages, families, and countries
+africa %>%
+  summarise(
+    total_rows = n(),
+    unique_languages = n_distinct(language),
+    unique_families = n_distinct(family),
+    unique_countries = n_distinct(country)
+  )
+
+# Check language families
+africa %>% count(family, sort = TRUE)
+
+# Check languages spoken in multiple countries
+africa %>%
+  group_by(language) %>%
+  filter(n() > 1) %>%
+  arrange(language) %>%
+  head(15)
+```
+
+```{r}
+# Check the number of duplicate rows
+nrow(africa) - nrow(distinct(africa))
+
+# Inspect smaller or unusual language families
+africa %>%
+  filter(!family %in% c("Niger–Congo", "Nilo-Saharan", "Afroasiatic", "Afro-Asiatic")) %>%
+  distinct(language, family, native_speakers) %>%
+  arrange(family) %>%
+  print(n = 50)
+
+# Check if any language has conflicting speaker counts or family labels
+africa %>%
+  distinct() %>%
+  group_by(language) %>%
+  summarise(
+    n_speakers = n_distinct(native_speakers),
+    n_families = n_distinct(family)
+  ) %>%
+  filter(n_speakers > 1 | n_families > 1)
+
+# Check summary of speakers
+summary(africa$native_speakers)
+
+# Check unique country names for potential typos or inconsistencies
+sort(unique(africa$country))
+```
+
+```{r}
+# Inspect the 7 languages with conflicting speaker counts or family labels
+africa %>%
+  distinct() %>%
+  filter(language %in% c("Bembe", "Bole", "Bono", "Fang", "Limba", "Tonga", "Wali")) %>%
+  arrange(language, family, native_speakers) %>%
+  print(n = 30)
+```
+
+The data inspection revealed no missing values and 51 consistently spelled country names, but identified four issues:
+1. Duplicate rows: the dataset contains 34 completely identical duplicate rows (e.g. Afar appearing twice for Ethiopia, Djibouti, and Eritrea). These will be removed to avoid double counting countries.
+2. Inconsistent language family labels: Afroasiatic appears under two spellings (Afroasiatic and Afro-Asiatic), these will be changed to Afroasiatic. Checking the Wikipedia source confirmed that the label Language for Shabo is cut off and should be Language isolate. Similarly, the Wikipedia source confirmed that several small categories like English, French, Portuguese, Arabic-based and Kongo-based are also cut off labels for creole languages (e.g. English creole, Arabic-based creole etc.). These will be changed and unified under the label Creole.
+3. Repeated speaker counts and shared language names: when a language is spoken in multiple countries (e.g. Afrikaans in Namibia and South Africa), the native_speakers column repeats the same total number in each row rather than giving separate numbers per country. For modeling, each language should appear only once (one row per language), otherwise multi-country languages would be counted multiple times. However, 7 language names actually belong to separate languages that happen to share the same name (e.g. Bole in Nigeria vs. Congo, Wali in Ghana vs. Sudan etc.). To combine multi-country languages without accidentally merging different languages, I will group the data by language, family, and native_speakers together.
+4. Severe right skew in speaker counts: The number of native speakers ranges from 12 to 150 000 000 (median = 162 500, mean = 5 007 571), with no zero values. This strong right skewness will be examined further.
