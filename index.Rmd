@@ -141,3 +141,124 @@ During all this, I created 5 new variables from the original data:
 3. avg_country_diversity (in africa_lang): the average number of languages spoken in the country (or countries) where a language is found.
 4. family_group (in africa_lang): a simplified 4 category family variable keeping the three largest families separate (Niger–Congo: 389, Nilo-Saharan: 70, Afroasiatic: 21) and grouping the remaining smaller families into Other (30 languages). Grouping the smaller families (which only have 1 to 8 languages each) helps avoid unstable estimates in the regression models.
 5. cross_border (in africa_lang): a simple label showing whether a language is spoken in a single country (357 languages, 70%) or multiple countries (153 languages, 30%).
+
+# Exploratory data analysis
+
+```{r}
+# Custom color palette for all plots
+pastel_pink <- "#F4A7B9"
+pastel_lilac <- "#C5A3E0"
+pastel_palette <- c("#F4A7B9", "#C5A3E0", "#E07A9F", "#8E6C9E")
+
+# Summary of native speakers (language level)
+africa_lang %>%
+  summarise(
+    n_languages = n(),
+    min_speakers = min(native_speakers),
+    median_speakers = median(native_speakers),
+    mean_speakers = mean(native_speakers),
+    max_speakers = max(native_speakers)
+  )
+
+# Plot 1: distribution of native speakers (raw scale)
+ggplot(africa_lang, aes(x = native_speakers)) +
+  geom_histogram(bins = 30, fill = pastel_pink, color = "white") +
+  scale_x_continuous(labels = scales::comma) +
+  labs(
+    title = "Distribution of native speakers (raw scale)",
+    x = "Number of native speakers",
+    y = "Number of languages"
+  ) +
+  theme_minimal()
+
+# Plot 2: distribution of native speakers (log10 scale)
+ggplot(africa_lang, aes(x = log10(native_speakers))) +
+  geom_histogram(bins = 30, fill = pastel_lilac, color = "white") +
+  labs(
+    title = "Distribution of native speakers (log10 scale)",
+    x = "Log10 (native speakers)",
+    y = "Number of languages"
+  ) +
+  theme_minimal()
+
+# Plot 3: top 15 countries by number of recorded languages
+africa_clean %>%
+  count(country, sort = TRUE) %>%
+  slice_head(n = 15) %>%
+  ggplot(aes(x = reorder(country, n), y = n, fill = n)) +
+  geom_col(show.legend = FALSE) +
+  scale_fill_gradient(low = pastel_pink, high = "#8E6C9E") +
+  coord_flip() +
+  labs(
+    title = "Top 15 African countries by number of recorded languages",
+    x = NULL,
+    y = "Number of languages"
+  ) +
+  theme_minimal()
+```
+
+Looking at the 510 languages in the cleaned dataset, the number of native speakers is heavily right-skewed. Half of the languages have 65 000 or fewer native speakers (median = 65 000), while the average is much higher at 1 756 475 because a few very large languages reach up to 150 million speakers. On the raw scale (Plot 1), almost all languages are squeezed into a single tall bar on the left, which makes it hard to see any detail and would cause problems in linear regression.
+Taking the log10 of native speakers (Plot 2) fixes this issue, because the distribution becomes roughly bell-shaped. Because of this, I will use log10(native_speakers) as the outcome variable in the rest of the analysis.
+Plot 3 shows big differences in how many languages are spoken in each country. Cameroon, Congo, and Nigeria are far above the rest with more than 70 recorded languages each, followed by a drop to Sudan, Burkina Faso, Ghana etc.
+
+```{r}
+# Summary of native speakers by language family group
+africa_lang %>%
+  group_by(family_group) %>%
+  summarise(
+    n = n(),
+    median_speakers = median(native_speakers),
+    mean_log10 = mean(log10(native_speakers))
+  ) %>%
+  arrange(desc(median_speakers))
+
+# Summary of native speakers by single vs. multiple countries
+africa_lang %>%
+  group_by(cross_border) %>%
+  summarise(
+    n = n(),
+    median_speakers = median(native_speakers),
+    mean_log10 = mean(log10(native_speakers))
+  )
+
+# Plot 4: native speakers (log10) by language family group
+ggplot(africa_lang, aes(x = reorder(family_group, log10(native_speakers), FUN = median),
+                        y = log10(native_speakers),
+                        fill = family_group)) +
+  geom_boxplot(alpha = 0.85, show.legend = FALSE) +
+  scale_fill_manual(values = pastel_palette) +
+  labs(
+    title = "Native speakers (log10) by language family group",
+    x = "Language family group",
+    y = "Log10 (native speakers)"
+  ) +
+  theme_minimal()
+
+# Plot 5: native speakers (log10) vs. number of countries
+ggplot(africa_lang, aes(x = n_countries, y = log10(native_speakers))) +
+  geom_jitter(width = 0.15, alpha = 0.6, color = pastel_lilac) +
+  geom_smooth(method = "lm", color = "#8E6C9E", fill = pastel_pink) +
+  labs(
+    title = "Native speakers (log10) vs. number of countries",
+    x = "Number of countries where the language is spoken",
+    y = "Log10 (native speakers)"
+  ) +
+  theme_minimal()
+
+# Plot 6: native speakers (log10) vs. average country diversity
+ggplot(africa_lang, aes(x = avg_country_diversity, y = log10(native_speakers))) +
+  geom_point(alpha = 0.6, color = pastel_pink) +
+  geom_smooth(method = "lm", color = "#8E6C9E", fill = pastel_lilac) +
+  labs(
+    title = "Native speakers (log10) vs. average country diversity",
+    x = "Average number of languages in the country/countries",
+    y = "Log10 (native speakers)"
+  ) +
+  theme_minimal()
+```
+
+All three potential predictors show patterns with log10(native_speakers):
+Language family (Plot 4): Niger-Congo (median = 60 000), Nilo-Saharan (median = 70 000), and Other (median = 57 650) families have very similar distributions, while Afroasiatic languages tend to have noticeably more native speakers (median = 340 000).
+Geographic spread (Plot 5): languages spoken in multiple countries have a much higher median speaker count (250 000) than single country languages (34 000), and speaker counts increase with n_countries. However, most languages are spoken in only 1-3 countries, while a handful of languages spoken in 8-12 countries stretch the right side of the plot. Because of this skew, it will be worth checking whether transforming n_countries improves the model fit.
+Diversity (Plot 6): there is a negative relationship between avg_country_diversity and native speaker counts. Languages spoken in highly diverse countries tend to have fewer native speakers on average than languages in countries with fewer languages.
+These plots suggest that geographic spread, language family, and country level diversity may all play a role in explaining speaker counts.
