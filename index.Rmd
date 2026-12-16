@@ -87,3 +87,57 @@ The data inspection revealed no missing values and 51 consistently spelled count
 2. Inconsistent language family labels: Afroasiatic appears under two spellings (Afroasiatic and Afro-Asiatic), these will be changed to Afroasiatic. Checking the Wikipedia source confirmed that the label Language for Shabo is cut off and should be Language isolate. Similarly, the Wikipedia source confirmed that several small categories like English, French, Portuguese, Arabic-based and Kongo-based are also cut off labels for creole languages (e.g. English creole, Arabic-based creole etc.). These will be changed and unified under the label Creole.
 3. Repeated speaker counts and shared language names: when a language is spoken in multiple countries (e.g. Afrikaans in Namibia and South Africa), the native_speakers column repeats the same total number in each row rather than giving separate numbers per country. For modeling, each language should appear only once (one row per language), otherwise multi-country languages would be counted multiple times. However, 7 language names actually belong to separate languages that happen to share the same name (e.g. Bole in Nigeria vs. Congo, Wali in Ghana vs. Sudan etc.). To combine multi-country languages without accidentally merging different languages, I will group the data by language, family, and native_speakers together.
 4. Severe right skew in speaker counts: The number of native speakers ranges from 12 to 150 000 000 (median = 162 500, mean = 5 007 571), with no zero values. This strong right skewness will be examined further.
+
+# Data cleaning
+
+```{r}
+# Remove duplicates and fix language family labels
+africa_clean <- africa %>%
+  distinct() %>%
+  mutate(
+    family = case_when(
+      family == "Afro-Asiatic" ~ "Afroasiatic",
+      family == "Language" ~ "Language isolate",
+      family %in% c("English", "French", "Portuguese", "Arabic-based", "Kongo-based") ~ "Creole",
+      TRUE ~ family
+    )
+  )
+
+# Count how many languages are spoken in each country
+africa_clean <- africa_clean %>%
+  group_by(country) %>%
+  mutate(country_languages = n()) %>%
+  ungroup()
+
+# Combine rows so that each distinct language appears only once (1 row = 1 language)
+africa_lang <- africa_clean %>%
+  group_by(language, family, native_speakers) %>%
+  summarise(
+    n_countries = n_distinct(country),
+    avg_country_diversity = mean(country_languages),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    family_group = if_else(
+      family %in% c("Niger–Congo", "Nilo-Saharan", "Afroasiatic"),
+      family,
+      "Other"
+    ),
+    cross_border = if_else(n_countries > 1, "Multiple countries", "Single country")
+  )
+
+# Check the cleaned dataset
+glimpse(africa_lang)
+africa_lang %>% count(family, sort = TRUE)
+africa_lang %>% count(family_group, sort = TRUE)
+africa_lang %>% count(cross_border)
+```
+
+After removing the 34 duplicate rows, the cleaned country-level dataset (africa_clean) contains 762 rows across 51 countries. Standardizing the inconsistent and cut off labels reduced the number of language families from 17 to 12.
+By combining the rows by language, family and native_speakers I created the language-level dataset (africa_lang) with 510 distinct languages. 
+During all this, I created 5 new variables from the original data:
+1. country_languages (in africa_clean): the total number of recorded languages spoken in each country.
+2. n_countries (in africa_lang): the number of countries in which a language is spoken.
+3. avg_country_diversity (in africa_lang): the average number of languages spoken in the country (or countries) where a language is found.
+4. family_group (in africa_lang): a simplified 4 category family variable keeping the three largest families separate (Niger–Congo: 389, Nilo-Saharan: 70, Afroasiatic: 21) and grouping the remaining smaller families into Other (30 languages). Grouping the smaller families (which only have 1 to 8 languages each) helps avoid unstable estimates in the regression models.
+5. cross_border (in africa_lang): a simple label showing whether a language is spoken in a single country (357 languages, 70%) or multiple countries (153 languages, 30%).
