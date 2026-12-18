@@ -49,7 +49,7 @@ africa %>%
 # Check the number of duplicate rows
 nrow(africa) - nrow(distinct(africa))
 
-# Inspect smaller or unusual language families
+# Check smaller or unusual language families
 africa %>%
   filter(!family %in% c("Niger–Congo", "Nilo-Saharan", "Afroasiatic", "Afro-Asiatic")) %>%
   distinct(language, family, native_speakers) %>%
@@ -74,7 +74,7 @@ sort(unique(africa$country))
 ```
 
 ```{r}
-# Inspect the 7 languages with conflicting speaker counts or family labels
+# Check the 7 languages with conflicting speaker counts or family labels
 africa %>%
   distinct() %>%
   filter(language %in% c("Bembe", "Bole", "Bono", "Fang", "Limba", "Tonga", "Wali")) %>%
@@ -133,8 +133,8 @@ africa_lang %>% count(family_group, sort = TRUE)
 africa_lang %>% count(cross_border)
 ```
 
-After removing the 34 duplicate rows, the cleaned country-level dataset (africa_clean) contains 762 rows across 51 countries. Standardizing the inconsistent and cut off labels reduced the number of language families from 17 to 12.
-By combining the rows by language, family and native_speakers I created the language-level dataset (africa_lang) with 510 distinct languages. 
+After removing the 34 duplicate rows, the cleaned country-level dataset (africa_clean) contains 762 rows across 51 countries. Standardizing the inconsistent and cut off labels reduced the number of language families from 17 to 12. By combining the rows by language, family and native_speakers I created the language-level dataset (africa_lang) with 510 distinct languages. 
+
 During all this, I created 5 new variables from the original data:
 1. country_languages (in africa_clean): the total number of recorded languages spoken in each country.
 2. n_countries (in africa_lang): the number of countries in which a language is spoken.
@@ -197,8 +197,10 @@ africa_clean %>%
   theme_minimal()
 ```
 
-Looking at the 510 languages in the cleaned dataset, the number of native speakers is heavily right-skewed. Half of the languages have 65 000 or fewer native speakers (median = 65 000), while the average is much higher at 1 756 475 because a few very large languages reach up to 150 million speakers. On the raw scale (Plot 1), almost all languages are squeezed into a single tall bar on the left, which makes it hard to see any detail and would cause problems in linear regression.
-Taking the log10 of native speakers (Plot 2) fixes this issue, because the distribution becomes roughly bell-shaped. Because of this, I will use log10(native_speakers) as the outcome variable in the rest of the analysis.
+Looking at the 510 languages in the cleaned dataset, the number of native speakers is heavily right-skewed. Half of the languages have 65 000 or fewer native speakers (median = 65 000), while the average is much higher at 1 756 475 because a few very large languages reach up to 150 million speakers. On the raw scale (plot 1), almost all languages are squeezed into a single tall bar on the left, which makes it hard to see any detail and would cause problems in linear regression.
+
+Taking the log10 of native speakers (plot 2) fixes this issue, because the distribution becomes roughly bell-shaped. Because of this, I will use log10(native_speakers) as the outcome variable in the rest of the analysis.
+
 Plot 3 shows big differences in how many languages are spoken in each country. Cameroon, Congo, and Nigeria are far above the rest with more than 70 recorded languages each, followed by a drop to Sudan, Burkina Faso, Ghana etc.
 
 ```{r}
@@ -258,7 +260,130 @@ ggplot(africa_lang, aes(x = avg_country_diversity, y = log10(native_speakers))) 
 ```
 
 All three potential predictors show patterns with log10(native_speakers):
-Language family (Plot 4): Niger-Congo (median = 60 000), Nilo-Saharan (median = 70 000), and Other (median = 57 650) families have very similar distributions, while Afroasiatic languages tend to have noticeably more native speakers (median = 340 000).
-Geographic spread (Plot 5): languages spoken in multiple countries have a much higher median speaker count (250 000) than single country languages (34 000), and speaker counts increase with n_countries. However, most languages are spoken in only 1-3 countries, while a handful of languages spoken in 8-12 countries stretch the right side of the plot. Because of this skew, it will be worth checking whether transforming n_countries improves the model fit.
-Diversity (Plot 6): there is a negative relationship between avg_country_diversity and native speaker counts. Languages spoken in highly diverse countries tend to have fewer native speakers on average than languages in countries with fewer languages.
+
+Language family (plot 4): Niger-Congo (median = 60 000), Nilo-Saharan (median = 70 000), and Other (median = 57 650) families have very similar distributions, while Afroasiatic languages tend to have noticeably more native speakers (median = 340 000).
+
+Geographic spread (plot 5): languages spoken in multiple countries have a much higher median speaker count (250 000) than single country languages (34 000), and speaker counts increase with n_countries. However, most languages are spoken in only 1-3 countries, while a handful of languages spoken in 8-12 countries stretch the right side of the plot. Because of this skew, it will be worth checking whether transforming n_countries improves the model fit.
+
+Diversity (plot 6): there is a negative relationship between avg_country_diversity and native speaker counts. Languages spoken in highly diverse countries tend to have fewer native speakers on average than languages in countries with fewer languages.
 These plots suggest that geographic spread, language family, and country level diversity may all play a role in explaining speaker counts.
+
+# Modeling
+
+To test how geographic spread, language family, and diversity relate to native speaker counts, I will build 2 linear regression models predicting the native speakers:
+1. The simple model (model_1) includes only n_countries.
+2. The complex model (model_2) adds family_group and avg_country_diversity.
+
+```{r message=FALSE, warning=FALSE}
+library(car)
+library(lmtest)
+
+# Set Niger-Congo (the largest family) as the reference level
+africa_lang <- africa_lang %>%
+  mutate(family_group = relevel(factor(family_group), ref = "Niger–Congo"))
+
+# Simple and complex model
+model_1 <- lm(log10(native_speakers) ~ n_countries, data = africa_lang)
+
+model_2 <- lm(log10(native_speakers) ~ n_countries + family_group + avg_country_diversity,
+              data = africa_lang)
+```
+Before interpreting or comparing the models, I will check the regression assumptions on the more complex model.
+
+## Model diagnostics (complex model)
+
+### Influential outliers
+
+```{r}
+plot(model_2, which = 4)
+
+# Check which rows are above the 4/N rule of thumb
+cooks_d <- cooks.distance(model_2)
+which(cooks_d > 4 / nrow(africa_lang))
+max(cooks_d)
+```
+While 33 cases are above the 4/N threshold, the highest Cook's distance is only 0.057, which is well below 1. None of the cases are truly influential, so I kept all cases.
+
+### Normality
+
+```{r}
+plot(model_2, which = 2)
+hist(residuals(model_2), breaks = 20, col = pastel_lilac, border = "white",
+     main = "Histogram of residuals (Model 2)", xlab = "Residuals")
+
+shapiro.test(residuals(model_2))
+```
+The Q-Q plot and histogram show that the residuals follow a normal distribution. The Shapiro-Wilk test also confirms this (W = 0.996, p = 0.277), so the normality assumption is met.
+
+### Linearity
+
+```{r}
+plot(model_2, which = 1)
+
+residualPlots(model_2)
+```
+The residuals vs. fitted plot shows no strong curved pattern, and none of the curvature tests are significant (all p > 0.05: n_countries p = 0.224, avg_country_diversity p = 0.865, Tukey test p = 0.704), so the linearity assumption is met.
+
+### Homoscedasticity
+
+```{r}
+plot(model_2, which = 3)
+
+bptest(model_2)
+```
+The scale-location plot shows an uneven spread of residuals with a curved line, and the Breusch-Pagan test is significant (BP = 17.845, df = 5, p = 0.003). This indicates heteroscedasticity, so the homoscedasticity assumption is not met.
+
+### Multicollinearity
+
+```{r}
+vif(model_2)
+```
+All values are well below the thresholds of 3 and 5, so the multicollinearity assumption is met.
+
+### Addressing heteroscedasticity
+
+4 out of 5 regression assumptions are met for model_2, only homoscedasticity is not met (BP = 17.845, p = 0.003). Because n_countries is right-skewed I will first test whether log10-transforming it will resolve the issue.
+
+```{r}
+model_2_log <- lm(log10(native_speakers) ~ log10(n_countries) + family_group + avg_country_diversity,
+                  data = africa_lang)
+
+plot(model_2_log, which = 3)
+bptest(model_2_log)
+```
+The log10 transformation does not resolve the issue. The scale-location plot still shows a curved line with uneven spread of residuals, and the Breusch-Pagan test remains significant (BP = 20.561, df = 5, p < 0.001). Because the transformation does not improve homoscedasticity, I will keep the original model_2 and use robust standard errors (HC3) so the p-values remain reliable despite the heteroscedasticity.
+
+## Model comparison
+
+```{r message=FALSE, warning=FALSE}
+library(sandwich)
+
+summary(model_1)
+summary(model_2)
+
+AIC(model_1, model_2)
+anova(model_1, model_2)
+waldtest(model_1, model_2, vcov = vcovHC(model_2, type = "HC3"))
+```
+The complex model (model_2) performs better than the simple baseline model (model_1). Adding language family and average country diversity increases the explained variance from 12.6% (adjusted R^2 = 0.126) to 18.3% (adjusted R^2 = 0.183), and reduces the AIC by almost 30 points (from 1560.58 to 1530.61). Both the standard ANOVA (F(4, 504) = 9,74, p < 0.001) and the heteroscedasticity-robust Wald test (F(4, 504) = 7.78, p < 0.001) confirm that model_2 provides a better fit, so I select model_2 as the final model.
+
+```{r}
+# Robust coefficients, p-values, and 95% confidence intervals
+coeftest(model_2, vcov = vcovHC(model_2, type = "HC3"))
+coefci(model_2, vcov = vcovHC(model_2, type = "HC3"))
+```
+Using robust standard errors, two predictors in model_2 are statistically significant:
+
+Number of countries (n_countries): strong positive effect (b = 0.305, SE = 0.041, t = 7.45, p < 0.001, 95% CI [0.224, 0.385]). Since the outcome is on a log10 scale, converting this back (10^0.305 ≈ 2.02) means that each additional country is linked to about twice as many native speakers, when the other variables are held constant.
+
+Average country diversity (avg_country_diversity): strong negative effect (b = -0.0096, SE = 0.0018, t = -5.38, p < 0.001, 95% CI [-0.0130, -0.0061]). Each additional language in a country where a language is spoken corresponds to about 2.2% decrease in native speakers (10^-0.0096 ≈ 0.978).
+
+Language family (family_group, reference: Niger-Congo): once geographic spread and country diversity are controlled for, none of the other language families differ significantly from Niger-Congo (Afroasiatic: b = 0.437, p = 0.150, 95% CI [-0.158, 1.033], Nilo-Saharan: b = -0.238, p = 0.091, 95% CI [-0.514, 0.038], Other: b = -0.315, p = 0.224, 95% CI [-0.822, 0.193]).
+
+# Conclusion
+
+This analysis examined what might predict the number of native speakers of African languages. Comparing the simple and complex linear regression models showed that adding language family and average country diversity significantly improves model fit, increasing the adjusted R^2 from 12.6% to 18.3% and lowering the AIC by nearly 30 points.
+
+Based on the final model using robust standard errors, geographic spread and country language diversity are the main predictors of native speakers. Languages spoken across more countries tend to have substantially more native speakers (roughly doubling with each additional country), while languages spoken in more diverse countries tend to have fewer native speakers. Once these two factors are accounted for, language family itself does not show a statistically significant effect compared to Niger-Congo.
+
+As for limitations, the final model explains only about 18.3% of the variance in native speaker counts, meaning that many other historical, political, or social factors, for example official language status or use in education and media may also play a major role. In addition, the homoscedasticity assumption was not met, which was addressed by using robust standard errors rather than changing the model structure.
