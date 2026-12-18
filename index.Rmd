@@ -7,6 +7,13 @@ editor_options:
   chunk_output_type: console
 ---
 
+# Summary
+
+This project examines what might be associated with the number of native speakers across African languages using The Languages of Africa dataset.
+My research question was that what factors explain the differences in the number of native speakers across African languages? In particular, does adding language family and country level language diversity explain speaker counts better than simply looking at how many countries a language is spoken in?
+My first hypothesis was that a language that is spoken across a higher number of countries is positively associated with the number of native speakers.
+My second hypothesis was that including language family and country level language diversity improves the model compared to using only the number of countries.
+
 # Setup and data loading
 
 ```{r, include=TRUE, echo=TRUE, message=FALSE, warning=FALSE}
@@ -82,10 +89,10 @@ africa %>%
   print(n = 30)
 ```
 
-The data inspection revealed no missing values and 51 consistently spelled country names, but identified four issues:
+The data inspection revealed no missing values and 51 consistently spelled country names, but I identified four issues:
 1. Duplicate rows: the dataset contains 34 completely identical duplicate rows (e.g. Afar appearing twice for Ethiopia, Djibouti, and Eritrea). These will be removed to avoid double counting countries.
-2. Inconsistent language family labels: Afroasiatic appears under two spellings (Afroasiatic and Afro-Asiatic), these will be changed to Afroasiatic. Checking the Wikipedia source confirmed that the label Language for Shabo is cut off and should be Language isolate. Similarly, the Wikipedia source confirmed that several small categories like English, French, Portuguese, Arabic-based and Kongo-based are also cut off labels for creole languages (e.g. English creole, Arabic-based creole etc.). These will be changed and unified under the label Creole.
-3. Repeated speaker counts and shared language names: when a language is spoken in multiple countries (e.g. Afrikaans in Namibia and South Africa), the native_speakers column repeats the same total number in each row rather than giving separate numbers per country. For modeling, each language should appear only once (one row per language), otherwise multi-country languages would be counted multiple times. However, 7 language names actually belong to separate languages that happen to share the same name (e.g. Bole in Nigeria vs. Congo, Wali in Ghana vs. Sudan etc.). To combine multi-country languages without accidentally merging different languages, I will group the data by language, family, and native_speakers together.
+2. Inconsistent language family labels: Afroasiatic appears under two spellings (Afroasiatic and Afro-Asiatic), so these will be changed to Afroasiatic. Checking the Wikipedia source confirmed that the label Language for Shabo is cut off and should be Language isolate. Similarly, the Wikipedia source confirmed that several small categories like English, French, Portuguese, Arabic-based and Kongo-based are also cut off labels for creole languages (e.g. English creole, Arabic-based creole etc.). These will be changed and unified under the label Creole.
+3. Repeated speaker counts and shared language names: when a language is spoken in multiple countries (e.g. Afrikaans in Namibia and South Africa), the native_speakers column repeats the same total number in each row rather than giving separate numbers per country. For modeling, each language should appear only once (one row per language), otherwise multi-country languages would be counted multiple times. However, 7 language names actually belong to separate languages that happen to share the same name (e.g. Bole in Nigeria vs. Congo, Wali in Ghana vs. Sudan etc.). To combine multi-country languages without accidentally merging different languages, I will group the data by language, family, and native speakers together.
 4. Severe right skew in speaker counts: The number of native speakers ranges from 12 to 150 000 000 (median = 162 500, mean = 5 007 571), with no zero values. This strong right skewness will be examined further.
 
 # Data cleaning
@@ -133,7 +140,7 @@ africa_lang %>% count(family_group, sort = TRUE)
 africa_lang %>% count(cross_border)
 ```
 
-After removing the 34 duplicate rows, the cleaned country-level dataset (africa_clean) contains 762 rows across 51 countries. Standardizing the inconsistent and cut off labels reduced the number of language families from 17 to 12. By combining the rows by language, family and native_speakers I created the language-level dataset (africa_lang) with 510 distinct languages. 
+After removing the 34 duplicate rows, the cleaned country-level dataset (africa_clean) contains 762 rows across 51 countries. Standardizing the inconsistent and cut off labels reduced the number of language families from 17 to 12. By combining the rows by language, family and native speakers I created the language-level dataset (africa_lang) with 510 distinct languages. 
 
 During all this, I created 5 new variables from the original data:
 1. country_languages (in africa_clean): the total number of recorded languages spoken in each country.
@@ -266,6 +273,7 @@ Language family (plot 4): Niger-Congo (median = 60 000), Nilo-Saharan (median = 
 Geographic spread (plot 5): languages spoken in multiple countries have a much higher median speaker count (250 000) than single country languages (34 000), and speaker counts increase with n_countries. However, most languages are spoken in only 1-3 countries, while a handful of languages spoken in 8-12 countries stretch the right side of the plot. Because of this skew, it will be worth checking whether transforming n_countries improves the model fit.
 
 Diversity (plot 6): there is a negative relationship between avg_country_diversity and native speaker counts. Languages spoken in highly diverse countries tend to have fewer native speakers on average than languages in countries with fewer languages.
+
 These plots suggest that geographic spread, language family, and country level diversity may all play a role in explaining speaker counts.
 
 # Modeling
@@ -288,7 +296,7 @@ model_1 <- lm(log10(native_speakers) ~ n_countries, data = africa_lang)
 model_2 <- lm(log10(native_speakers) ~ n_countries + family_group + avg_country_diversity,
               data = africa_lang)
 ```
-Before interpreting or comparing the models, I will check the regression assumptions on the more complex model.
+Before interpreting and comparing the models, I will check the regression assumptions on the more complex model.
 
 ## Model diagnostics (complex model)
 
