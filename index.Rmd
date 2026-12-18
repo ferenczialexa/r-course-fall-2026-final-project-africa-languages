@@ -394,4 +394,6 @@ This analysis examined what might predict the number of native speakers of Afric
 
 Based on the final model using robust standard errors, geographic spread and country language diversity are the main predictors of native speakers. Languages spoken across more countries tend to have substantially more native speakers (roughly doubling with each additional country), while languages spoken in more diverse countries tend to have fewer native speakers. Once these two factors are accounted for, language family itself does not show a statistically significant effect compared to Niger-Congo.
 
+Overall, both hypotheses were supported. A language that is spoken across more countries is positively associated with native speaker counts (Hypothesis 1), and adding language family and average country diversity significantly improves model fit (Hypothesis 2).
+
 As for limitations, the final model explains only about 18.3% of the variance in native speaker counts, meaning that many other historical, political, or social factors, for example official language status or use in education and media may also play a major role. In addition, the homoscedasticity assumption was not met, which was addressed by using robust standard errors rather than changing the model structure.
